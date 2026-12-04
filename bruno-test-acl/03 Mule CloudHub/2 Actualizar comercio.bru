@@ -1,0 +1,33 @@
+meta {
+  name: 2 Actualizar comercio
+  type: http
+  seq: 2
+}
+
+patch {
+  url: {{mule_url}}/api/v1/merchants/{{document_number}}
+  body: json
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "meta": { "_rqDateTime": "2026-12-02T18:00:00Z" },
+    "data": { "fantasyName": "DEMO LOCAL" }
+  }
+}
+
+tests {
+  test("HTTP 200", function () {
+    expect(res.status).to.equal(200);
+  });
+}
+
+docs {
+  Via app Mule (no requiere token ni VPN). Devuelve status y body del backend tal cual; revisar headers x-amzn-RequestId y X-Correlation-ID (buscar este ultimo en Runtime Manager > Logs, categoria EVIDENCIA).
+}

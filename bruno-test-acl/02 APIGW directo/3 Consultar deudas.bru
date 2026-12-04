@@ -1,0 +1,30 @@
+meta {
+  name: 3 Consultar deudas
+  type: http
+  seq: 3
+}
+
+get {
+  url: https://{{apigw_host}}/api/v1/merchants/{{document_number}}/debts
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{access_token}}
+}
+
+headers {
+  Host: {{apigw_host_header}}
+  Accept: application/json
+}
+
+tests {
+  test("HTTP 200", function () {
+    expect(res.status).to.equal(200);
+  });
+}
+
+docs {
+  GET /{documentNumber}/debts. Opcional: page, size, sort.
+}

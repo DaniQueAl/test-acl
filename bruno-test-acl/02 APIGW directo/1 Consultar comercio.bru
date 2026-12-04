@@ -1,0 +1,30 @@
+meta {
+  name: 1 Consultar comercio
+  type: http
+  seq: 1
+}
+
+get {
+  url: https://{{apigw_host}}/api/v1/merchants/{{document_number}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{access_token}}
+}
+
+headers {
+  Host: {{apigw_host_header}}
+  Accept: application/json
+}
+
+tests {
+  test("HTTP 200", function () {
+    expect(res.status).to.equal(200);
+  });
+}
+
+docs {
+  GET /{documentNumber}. Opcional: page, size, sort, branchIdentifier. Requiere 01 Cognito y red con acceso a 10.31.x.x.
+}

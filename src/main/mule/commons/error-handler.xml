@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="
+		http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+		http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+	<!--
+		ERROR HANDLER GLOBAL (API canonica /api/v1/clientes/*).
+		Toda respuesta de error usa el modelo estandar Transbank {meta, errors[]} (dwl/error-response.dwl).
+		Cada bloque solo decide httpStatus y el code/title; el body se construye en un solo lugar.
+		Los 4xx de contrato (400/403/404/422) NUNCA se reintentan: se traducen tal cual.
+	-->
+
+	<error-handler name="clientes-global-error-handler">
+
+		<!-- ===== Ruta no soportada ===== -->
+		<on-error-propagate type="ACL:ROUTE_NOT_FOUND" logException="false" doc:name="404 ruta">
+			<set-variable variableName="httpStatus" value="404" />
+			<set-variable variableName="errorCode" value="NOT_FOUND" />
+			<set-variable variableName="errorTitle" value="Recurso no encontrado." />
+			<set-variable variableName="errorMessage" value="#[attributes.method default 'GET' ++ ' ' ++ (attributes.requestPath default '') ++ ' no es una operacion de la API.']" />
+			<flow-ref name="build-error-response-subflow" />
+		</on-error-propagate>
+
+		<!-- ===== APIkit (defensivo: la API canonica no usa apikit, pero se cubre) ===== -->
+		<on-error-propagate type="APIKIT:BAD_REQUEST" logException="false" doc:name="400 APIKIT">
+			<set-variable variableName="httpStatus" value="400" />
+			<set-variable variableName="errorCode" value="BAD_REQUEST" />
+			<set-variable variableName="errorTitle" value="Solicitud invalida." />
+			<flow-ref name="build-error-response-subflow" />
+		</on-error-propagate>
+		<on-error-propagate type="APIKIT:NOT_FOUND" logException="false" doc:name="404 APIKIT">
+			<set-variable variableName="httpStatus" value="404" />
+			<set-variable variableName="errorCode" value="NOT_FOUND" />
+			<set-variable variableName="errorTitle" value="Recurso no encontrado." />
+			<flow-ref name="build-error-response-subflow" />
+		</on-error-propagate>
+		<on-error-propagate type="APIKIT:METHOD_NOT_ALLOWED" logException="false" doc:name="405 APIKIT">
+			<set-variable variableName="httpStatus" value="405" />
+			<set-variable variableName="errorCode" value="METHOD_NOT_ALLOWED" />
+			<set-variable variableName="errorTitle" value="Metodo no permitido." />
+			<flow-ref name="build-error-response-subflow" />
+		</on-error-propagate>
+
+		<!-- ===== Errores del backend ACL (ya traducidos o levantados por el cliente) ===== -->
+		<!-- 401 persistente tras renovar token: problema de credenciales de integracion -->
+		<on-error-propagate type="ACL:BACKEND_AUTH" logException="true" doc:name="502 auth backend">
+			<set-variable variableName="httpStatus" value="502" />
+			<set-variable variableName="errorCode" value="BAD_GATEWAY" />
+			<set-variable variableName="errorTitle" value="Respuesta invalida del sistema de origen." />
+			<set-variable variableName="errorMessage" value="Autenticacion contra el ACL fallida (401 persistente)." />
+			<flow-ref name="build-error-response-subflow" />
+		</on-error-propagate>
+		<!-- Timeout agotado tras 2 reintentos -->
+		<on-error-propagate type="ACL:BACKEND_TIMEOUT" logException="true" doc:name="504 timeout">
+			<set-variable variableName="httpStatus" value="504" />
+			<set-variable variableName="errorCode" value="GATEWAY_TIMEOUT" />
+			<set-variable variableName="errorTitle" value="Tiempo de espera agotado." />
+			<set-variable variableName="errorMessage" value="El ACL no respondio dentro del tiempo configurado." />
+			<flow-ref name="build-error-response-subflow" />
+		</on-error-propagate>
+		<!-- Status inesperado del backend -->
+		<on-error-propagate type="ACL:BACKEND_ERROR" logException="true" doc:name="502 backend">
+			<set-variable variableName="httpStatus" value="502" />
+			<set-variable variableName="errorCode" value="BAD_GATEWAY" />
+			<set-variable variableName="errorTitle" value="Respuesta invalida del sistema de origen." />
+			<flow-ref name="build-error-response-subflow" />
+		</on-error-propagate>
+
+		<!-- ===== Errores Mule de conectividad / timeout (incluye ramas del scatter-gather) ===== -->
+		<on-error-propagate type="HTTP:TIMEOUT" logException="true" doc:name="504 timeout">
+			<set-variable variableName="httpStatus" value="504" />
+			<set-variable variableName="errorCode" value="GATEWAY_TIMEOUT" />
+			<set-variable variableName="errorTitle" value="Tiempo de espera agotado." />
+			<flow-ref name="build-error-response-subflow" />
+		</on-error-propagate>
+		<on-error-propagate type="HTTP:CONNECTIVITY" logException="true" doc:name="503 conectividad">
+			<set-variable variableName="httpStatus" value="503" />
+			<set-variable variableName="errorCode" value="SERVICE_UNAVAILABLE" />
+			<set-variable variableName="errorTitle" value="Servicio no disponible." />
+			<flow-ref name="build-error-response-subflow" />
+		</on-error-propagate>
+		<on-error-propagate type="HTTP:UNAUTHORIZED, HTTP:FORBIDDEN" logException="true" doc:name="502 auth">
+			<set-variable variableName="httpStatus" value="502" />
+			<set-variable variableName="errorCode" value="BAD_GATEWAY" />
+			<set-variable variableName="errorTitle" value="Respuesta invalida del sistema de origen." />
+			<set-variable variableName="errorMessage" value="Autenticacion contra el ACL fallida." />
+			<flow-ref name="build-error-response-subflow" />
+		</on-error-propagate>
+		<on-error-propagate type="HTTP:TOO_MANY_REQUESTS" logException="true" doc:name="429">
+			<set-variable variableName="httpStatus" value="429" />
+			<set-variable variableName="errorCode" value="TOO_MANY_REQUESTS" />
+			<set-variable variableName="errorTitle" value="Demasiadas solicitudes." />
+			<flow-ref name="build-error-response-subflow" />
+		</on-error-propagate>
+		<on-error-propagate type="HTTP:BAD_GATEWAY, HTTP:SERVICE_UNAVAILABLE, HTTP:GATEWAY_TIMEOUT, HTTP:INTERNAL_SERVER_ERROR"
+			logException="true" doc:name="502/503/504/500 backend">
+			<set-variable variableName="httpStatus" value="#[if (error.errorType.identifier == 'GATEWAY_TIMEOUT') 504 else if (error.errorType.identifier == 'SERVICE_UNAVAILABLE') 503 else 502]" />
+			<set-variable variableName="errorCode" value="#[if (error.errorType.identifier == 'GATEWAY_TIMEOUT') 'GATEWAY_TIMEOUT' else if (error.errorType.identifier == 'SERVICE_UNAVAILABLE') 'SERVICE_UNAVAILABLE' else 'BAD_GATEWAY']" />
+			<set-variable variableName="errorTitle" value="#[if (error.errorType.identifier == 'GATEWAY_TIMEOUT') 'Tiempo de espera agotado.' else if (error.errorType.identifier == 'SERVICE_UNAVAILABLE') 'Servicio no disponible.' else 'Respuesta invalida del sistema de origen.']" />
+			<flow-ref name="build-error-response-subflow" />
+		</on-error-propagate>
+
+		<!-- ===== Scatter-gather: fallo de una rama = fallo total (sin datos parciales) ===== -->
+		<on-error-propagate type="SCATTER_GATHER:FAILED" logException="true" doc:name="502 scatter-gather">
+			<set-variable variableName="httpStatus" value="502" />
+			<set-variable variableName="errorCode" value="BAD_GATEWAY" />
+			<set-variable variableName="errorTitle" value="Respuesta invalida del sistema de origen." />
+			<set-variable variableName="errorMessage" value="Fallo una de las consultas paralelas al ACL; no se devuelven datos parciales." />
+			<flow-ref name="build-error-response-subflow" />
+		</on-error-propagate>
+
+		<!-- ===== Cualquier otro error: no exponer detalles internos ===== -->
+		<on-error-propagate type="ANY" logException="true" doc:name="500">
+			<set-variable variableName="httpStatus" value="500" />
+			<set-variable variableName="errorCode" value="INTERNAL_SERVER_ERROR" />
+			<set-variable variableName="errorTitle" value="Error interno del servidor." />
+			<flow-ref name="build-error-response-subflow" />
+		</on-error-propagate>
+	</error-handler>
+
+	<!-- Construye el body {meta, errors[]} y los headers de respuesta -->
+	<sub-flow name="build-error-response-subflow">
+		<ee:transform doc:name="Construir error response">
+			<ee:message>
+				<ee:set-payload resource="dwl/error-response.dwl" />
+			</ee:message>
+			<ee:variables>
+				<ee:set-variable variableName="responseHeaders"><![CDATA[#[output application/java
+---
+{
+	"X-Correlation-ID": correlationId
+}]]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<logger level="ERROR" category="${log.category}" doc:name="LOG ERROR"
+			message="#['X. ERROR - operacion: ' ++ (vars.operation default '') ++ ' - HTTP ' ++ ((vars.httpStatus default 500) as String) ++ ' - correlationId: ' ++ correlationId ++ '\n' ++ write(payload, 'application/json', {indent: true})]" />
+	</sub-flow>
+
+</mule>

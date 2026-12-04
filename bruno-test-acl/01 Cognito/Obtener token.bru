@@ -1,0 +1,49 @@
+meta {
+  name: Obtener token
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{cognito_url}}/oauth2/token
+  body: formUrlEncoded
+  auth: none
+}
+
+headers {
+  Content-Type: application/x-www-form-urlencoded
+}
+
+body:form-urlencoded {
+  grant_type: client_credentials
+  client_id: {{client_id}}
+  client_secret: {{client_secret}}
+  scope: {{scope}}
+}
+
+script:post-response {
+  if (res.status === 200 && res.body.access_token) {
+    bru.setVar("access_token", res.body.access_token);
+  }
+}
+
+tests {
+  test("HTTP 200", function () {
+    expect(res.status).to.equal(200);
+  });
+  test("Devuelve access_token Bearer", function () {
+    expect(res.body.access_token).to.be.a("string");
+    expect(res.body.token_type).to.equal("Bearer");
+  });
+}
+
+docs {
+  OAuth2 client_credentials contra Cognito. Guarda el token en la variable `access_token` (expira en 3600 s).
+  
+  curl equivalente:
+  ```
+  curl -s -X POST "https://4210-awsgw-shared-m2m.auth.us-east-1.amazoncognito.com/oauth2/token" \
+    -H "Content-Type: application/x-www-form-urlencoded" \
+    -d "grant_type=client_credentials&client_id=<CLIENT_ID>&client_secret=<SECRET>&scope=4210-awsgw-shared-api/read"
+  ```
+}

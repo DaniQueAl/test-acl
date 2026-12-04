@@ -1,0 +1,26 @@
+meta {
+  name: 05 Comercio 400
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{mule_url}}/api/v1/merchants/{{document_number}}
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  X-Mock-Status: 400
+}
+
+tests {
+  test("HTTP 400", function () {
+    expect(res.status).to.equal(400);
+  });
+}
+
+docs {
+  Escenario mock via header X-Mock-Status (solo DEV). Valores: empty, 400, 401, 403, 404, 422, 429, 500, 502, 503, 504.
+}

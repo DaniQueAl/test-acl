@@ -1,0 +1,37 @@
+meta {
+  name: 4 Detalle de abonos
+  type: http
+  seq: 4
+}
+
+get {
+  url: https://{{apigw_host}}/api/v1/merchants/{{document_number}}/payouts?startDate={{start_date}}&endDate={{end_date}}&accounts={{accounts}}&paymentMethods={{payment_methods}}
+  body: none
+  auth: bearer
+}
+
+params:query {
+  startDate: {{start_date}}
+  endDate: {{end_date}}
+  accounts: {{accounts}}
+  paymentMethods: {{payment_methods}}
+}
+
+auth:bearer {
+  token: {{access_token}}
+}
+
+headers {
+  Host: {{apigw_host_header}}
+  Accept: application/json
+}
+
+tests {
+  test("HTTP 200", function () {
+    expect(res.status).to.equal(200);
+  });
+}
+
+docs {
+  GET /{documentNumber}/payouts. Requeridos: startDate, endDate (max 31 dias), accounts, paymentMethods (C,D,P).
+}

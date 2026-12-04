@@ -1,0 +1,50 @@
+# ============================================================
+# Propiedades comunes a TODOS los entornos (no sensibles).
+# Valores por entorno: config-<env>.yaml
+# Valores sensibles:   config-secure-<env>.yaml (secure::)
+# La clave mule.key se provee al desplegar (nunca se commitea).
+# ============================================================
+
+http:
+  port: "8081"
+
+api:
+  id: "18772151"            # API Manager - instancia para API Autodiscovery
+  version: "1.0.0"
+
+# Solo DEV/mock: reenviar el header X-Mock-Status del consumidor al backend (proxy /merchants/*)
+acl:
+  allowMockStatus: "true"
+
+cognito:
+  protocol: "HTTPS"
+  host: "4210-awsgw-shared-m2m.auth.us-east-1.amazoncognito.com"
+  port: "443"
+  tokenPath: "/oauth2/token"
+  scope: "4210-awsgw-shared-api/read"
+  responseTimeout: "15000"
+  # TTL del cache del token: debe ser menor a la vida real del token (3600 s)
+  tokenTtlMinutes: "55"
+
+apigw:
+  protocol: "HTTPS"
+  port: "443"
+  basePath: "/api/v1/merchants"
+  responseTimeout: "15000"
+  connectionIdleTimeout: "5000"
+
+acl:
+  # Header X-Mock-Status: se propaga SOLO si mule.env == 'dev' (ver acl-client.xml)
+  mockStatusHeader: "X-Mock-Status"
+
+retry:
+  transient:
+    maxRetries: "1"          # CONNECTIVITY / 429 / 502 / 503
+    millis: "1000"
+  timeout:
+    maxRetries: "2"          # HTTP:TIMEOUT
+    firstMillis: "1000"
+    secondMillis: "2000"
+
+log:
+  category: "EVIDENCIA"

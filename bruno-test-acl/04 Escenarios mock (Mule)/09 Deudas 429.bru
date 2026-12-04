@@ -1,0 +1,26 @@
+meta {
+  name: 09 Deudas 429
+  type: http
+  seq: 9
+}
+
+get {
+  url: {{mule_url}}/api/v1/merchants/{{document_number}}/debts
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  X-Mock-Status: 429
+}
+
+tests {
+  test("HTTP 429", function () {
+    expect(res.status).to.equal(429);
+  });
+}
+
+docs {
+  Escenario mock via header X-Mock-Status (solo DEV). Valores: empty, 400, 401, 403, 404, 422, 429, 500, 502, 503, 504.
+}

@@ -1,0 +1,6 @@
+{
+  "version": "1",
+  "name": "TBK - API Consultas Merchants (test-acl)",
+  "type": "collection",
+  "ignore": ["node_modules", ".git"]
+}

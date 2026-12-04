@@ -1,0 +1,26 @@
+meta {
+  name: 08 Retenciones 503
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{mule_url}}/api/v1/merchants/{{document_number}}/withholdings
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  X-Mock-Status: 503
+}
+
+tests {
+  test("HTTP 503", function () {
+    expect(res.status).to.equal(503);
+  });
+}
+
+docs {
+  Escenario mock via header X-Mock-Status (solo DEV). Valores: empty, 400, 401, 403, 404, 422, 429, 500, 502, 503, 504.
+}

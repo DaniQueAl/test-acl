@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="
+		http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+		http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+	<!--
+		ORQUESTADOR RETENCIONES:
+		GET /clientes/{clienteId}/retenciones -> ACL GET /{documentNumber}/withholdings
+		- sort fijo: date,desc
+		- page base 1 (Transbank) -> base 0 (ACL): page - 1
+		- size se propaga tal cual
+	-->
+
+	<sub-flow name="get-retenciones-orchestrator-subflow">
+		<ee:transform doc:name="Armar request retenciones">
+			<ee:message>
+				<ee:set-variable variableName="aclMethod"><![CDATA[GET]]></ee:set-variable>
+				<ee:set-variable variableName="aclPath"><![CDATA[#['/' ++ vars.clienteId ++ '/withholdings']]></ee:set-variable>
+			</ee:message>
+			<ee:variables>
+				<ee:set-variable variableName="aclQueryParams" resource="dwl/build-retenciones-request.dwl" />
+				<ee:set-variable variableName="mockStatus"><![CDATA[if (p('mule.env') == 'dev') attributes.headers['x-mock-status'] else null]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+
+		<flow-ref name="acl-call-subflow" doc:name="Cliente ACL" />
+
+		<choice doc:name="Status 4xx de contrato?">
+			<when expression="#[[400, 403, 404, 422] contains vars.aclStatus]">
+				<ee:transform doc:name="Traducir error de contrato">
+					<ee:message>
+						<ee:set-payload resource="dwl/map-acl-error.dwl" />
+					</ee:message>
+					<ee:variables>
+						<ee:set-variable variableName="httpStatus"><![CDATA[vars.aclStatus]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</when>
+			<when expression="#[vars.aclStatus != 200]">
+				<raise-error type="ACL:BACKEND_ERROR" description="ACL respondio un status inesperado: #[vars.aclStatus]" />
+			</when>
+			<otherwise>
+				<ee:transform doc:name="Mapear respuesta retenciones">
+					<ee:message>
+						<ee:set-payload resource="dwl/map-retenciones-response.dwl" />
+					</ee:message>
+					<ee:variables>
+						<ee:set-variable variableName="httpStatus"><![CDATA[200]]></ee:set-variable>
+						<ee:set-variable variableName="responseHeaders"><![CDATA[#[output application/java
+---
+{
+	("x-amzn-RequestId": vars.amznRequestId) if (vars.amznRequestId != null),
+	"X-Correlation-ID": correlationId
+}]]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</otherwise>
+		</choice>
+	</sub-flow>
+
+</mule>

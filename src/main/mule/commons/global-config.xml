@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns:tls="http://www.mulesoft.org/schema/mule/tls"
+	xmlns:os="http://www.mulesoft.org/schema/mule/os"
+	xmlns:secure-properties="http://www.mulesoft.org/schema/mule/secure-properties"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="
+		http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+		http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+		http://www.mulesoft.org/schema/mule/tls http://www.mulesoft.org/schema/mule/tls/current/mule-tls.xsd
+		http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd
+		http://www.mulesoft.org/schema/mule/secure-properties http://www.mulesoft.org/schema/mule/secure-properties/current/mule-secure-properties.xsd">
+
+	<!-- ===================== PROPIEDADES ===================== -->
+
+	<!-- Default para ejecucion local; -Dmule.env=<dev|qa|prod> lo sobreescribe -->
+	<global-property name="mule.env" value="dev" doc:name="mule.env" />
+
+	<configuration-properties doc:name="Propiedades comunes" file="config/config-common.yaml" />
+	<configuration-properties doc:name="Propiedades de entorno" file="config/config-${mule.env}.yaml" />
+
+	<!-- mule.key NUNCA se commitea: se provee como secure property al desplegar -->
+	<secure-properties:config name="secure-properties-config" doc:name="Secure properties"
+		file="config/config-secure-${mule.env}.yaml" key="${mule.key}">
+		<secure-properties:encrypt algorithm="AES" mode="CBC" />
+	</secure-properties:config>
+
+	<!-- ===================== LISTENER ===================== -->
+
+	<http:listener-config name="HTTP_Listener_config" doc:name="HTTP Listener config">
+		<http:listener-connection host="0.0.0.0" port="${http.port}" />
+	</http:listener-config>
+
+	<!-- ===================== COGNITO (token OAuth2 client_credentials) ===================== -->
+
+	<http:request-config name="Cognito_Request_config" doc:name="Cognito Request config"
+		responseTimeout="${cognito.responseTimeout}">
+		<http:request-connection protocol="${cognito.protocol}" host="${cognito.host}" port="${cognito.port}" />
+	</http:request-config>
+
+	<!-- Cache del token Cognito: TTL menor a la vida real del token -->
+	<os:object-store name="cognito-token-object-store" doc:name="Cognito token store"
+		persistent="false" entryTtl="${cognito.tokenTtlMinutes}" entryTtlUnit="MINUTES" />
+
+	<!-- ===================== API GATEWAY ACL ===================== -->
+
+	<http:request-config name="ApiGw_Request_config" doc:name="ApiGw Request config"
+		responseTimeout="${apigw.responseTimeout}">
+		<http:request-connection protocol="${apigw.protocol}" host="${apigw.host}" port="${apigw.port}"
+			connectionIdleTimeout="${apigw.connectionIdleTimeout}">
+			<tls:context>
+				<tls:trust-store path="${tls.truststore.path}" password="${secure::tls.truststore.password}"
+					insecure="${tls.truststore.insecure}" />
+			</tls:context>
+		</http:request-connection>
+	</http:request-config>
+
+</mule>

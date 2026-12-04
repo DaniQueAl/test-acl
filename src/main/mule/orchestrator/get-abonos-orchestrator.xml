@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="
+		http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+		http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+	<!--
+		ORQUESTADOR ABONOS:
+		GET /clientes/{clienteId}/abonos -> en paralelo (scatter-gather):
+		  - ACL GET /{documentNumber}/payouts        (completo, sin paginacion) -> abonosPorDia
+		  - ACL GET /{documentNumber}/payouts/totals (paginado)                 -> abonosPorComercio + _pagination
+		Mapeos:
+		  fecha-inicio -> startDate | fecha-fin -> endDate
+		  cuenta-corriente -> accounts | medio-pago -> paymentMethods (CREDITO/DEBITO/PREPAGO -> C/D/P)
+		Si cualquiera de las dos rutas falla, TODA la consulta falla sin devolver datos parciales
+		(scatter-gather propaga el primer error de sus ramas al error handler global).
+	-->
+
+	<sub-flow name="get-abonos-orchestrator-subflow">
+		<!-- Variables comunes: filtros mapeados al contrato ACL + X-Mock-Status solo en dev -->
+		<ee:transform doc:name="Armar filtros abonos">
+			<ee:variables>
+				<ee:set-variable variableName="abonosFiltros" resource="dwl/build-abonos-request.dwl" />
+				<ee:set-variable variableName="mockStatus"><![CDATA[if (p('mule.env') == 'dev') attributes.headers['x-mock-status'] else null]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+
+		<scatter-gather doc:name="payouts + payouts/totals en paralelo">
+			<route name="payouts">
+				<ee:transform doc:name="Request payouts (completo)">
+					<ee:variables>
+						<ee:set-variable variableName="aclMethod"><![CDATA[GET]]></ee:set-variable>
+						<ee:set-variable variableName="aclPath"><![CDATA[#['/' ++ vars.clienteId ++ '/payouts']]></ee:set-variable>
+						<ee:set-variable variableName="aclQueryParams"><![CDATA[#[output application/java
+---
+{
+	startDate: vars.abonosFiltros.startDate,
+	endDate: vars.abonosFiltros.endDate,
+	accounts: vars.abonosFiltros.accounts,
+	paymentMethods: vars.abonosFiltros.paymentMethods
+}]]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<flow-ref name="acl-call-subflow" doc:name="Cliente ACL (payouts)" />
+				<!-- Resultado autocontenido de la ruta (evita colision de vars entre rutas) -->
+				<ee:transform doc:name="Resultado payouts">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+{
+	body: payload,
+	status: vars.aclStatus,
+	amznRequestId: vars.amznRequestId
+}]]></ee:set-payload>
+					</ee:message>
+					<ee:variables>
+						<ee:set-variable variableName="payoutsStatus"><![CDATA[vars.aclStatus]]></ee:set-variable>
+						<ee:set-variable variableName="payoutsAmznRequestId"><![CDATA[vars.amznRequestId]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</route>
+			<route name="totals">
+				<ee:transform doc:name="Armar request totals (paginado)">
+					<ee:variables>
+						<ee:set-variable variableName="aclMethod"><![CDATA[GET]]></ee:set-variable>
+						<ee:set-variable variableName="aclPath"><![CDATA[#['/' ++ vars.clienteId ++ '/payouts/totals']]></ee:set-variable>
+						<ee:set-variable variableName="aclQueryParams"><![CDATA[#[output application/java
+---
+{
+	startDate: vars.abonosFiltros.startDate,
+	endDate: vars.abonosFiltros.endDate,
+	accounts: vars.abonosFiltros.accounts,
+	paymentMethods: vars.abonosFiltros.paymentMethods,
+	(page: ((attributes.queryParams.page default 1) as Number - 1)) if (!isEmpty(attributes.queryParams.page default '')),
+	(size: attributes.queryParams.size) if (!isEmpty(attributes.queryParams.size default ''))
+}]]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<flow-ref name="acl-call-subflow" doc:name="Cliente ACL (totals)" />
+				<!-- Resultado autocontenido de la ruta (evita colision de vars entre rutas) -->
+				<ee:transform doc:name="Resultado totals">
+					<ee:variables>
+						<ee:set-variable variableName="totalsStatus"><![CDATA[vars.aclStatus]]></ee:set-variable>
+						<ee:set-variable variableName="totalsAmznRequestId"><![CDATA[vars.amznRequestId]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</route>
+		</scatter-gather>
+
+		<!-- Consolidar: payload = [resultadoPayouts, resultadoTotals] -->
+		<ee:transform doc:name="Consolidar ramas">
+			<ee:variables>
+				<ee:set-variable variableName="payoutsPayload"><![CDATA[payload[0].body]]></ee:set-variable>
+				<ee:set-variable variableName="totalsPayload"><![CDATA[payload[1].body]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+
+		<choice doc:name="Alguna ruta 4xx de contrato?">
+			<when expression="#[([400, 403, 404, 422] contains vars.payoutsStatus) or ([400, 403, 404, 422] contains vars.totalsStatus)]">
+				<ee:transform doc:name="Traducir error de contrato">
+					<ee:message>
+						<ee:set-payload resource="dwl/map-acl-error.dwl" />
+					</ee:message>
+					<ee:variables>
+						<ee:set-variable variableName="httpStatus"><![CDATA[if ([400, 403, 404, 422] contains vars.payoutsStatus) vars.payoutsStatus else vars.totalsStatus]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</when>
+			<when expression="#[vars.payoutsStatus != 200 or vars.totalsStatus != 200]">
+				<raise-error type="ACL:BACKEND_ERROR" description="ACL respondio un status inesperado: payouts=#[vars.payoutsStatus], totals=#[vars.totalsStatus]" />
+			</when>
+			<otherwise>
+				<ee:transform doc:name="Mapear respuesta abonos">
+					<ee:message>
+						<ee:set-payload resource="dwl/map-abonos-response.dwl" />
+					</ee:message>
+					<ee:variables>
+						<ee:set-variable variableName="httpStatus"><![CDATA[200]]></ee:set-variable>
+						<ee:set-variable variableName="amznRequestId"><![CDATA[vars.payoutsAmznRequestId default vars.totalsAmznRequestId]]></ee:set-variable>
+						<ee:set-variable variableName="responseHeaders"><![CDATA[#[output application/java
+---
+{
+	("x-amzn-RequestId": vars.amznRequestId) if (vars.amznRequestId != null),
+	"X-Correlation-ID": correlationId
+}]]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</otherwise>
+		</choice>
+	</sub-flow>
+
+</mule>

@@ -1,0 +1,34 @@
+meta {
+  name: 06 Actualizar 422
+  type: http
+  seq: 6
+}
+
+patch {
+  url: {{mule_url}}/api/v1/merchants/{{document_number}}
+  body: json
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  Content-Type: application/json
+  X-Mock-Status: 422
+}
+
+body:json {
+  {
+    "meta": { "_rqDateTime": "2026-12-02T18:00:00Z" },
+    "data": { "fantasyName": "DEMO LOCAL" }
+  }
+}
+
+tests {
+  test("HTTP 422", function () {
+    expect(res.status).to.equal(422);
+  });
+}
+
+docs {
+  Escenario mock via header X-Mock-Status (solo DEV). Valores: empty, 400, 401, 403, 404, 422, 429, 500, 502, 503, 504.
+}

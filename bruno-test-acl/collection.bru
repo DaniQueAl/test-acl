@@ -1,0 +1,16 @@
+docs {
+  # API de consultas de Merchants (Transbank DEV)
+  
+  Flujo: **Cognito (client_credentials) -> token Bearer -> API Gateway privado `/api/v1/merchants/{id}`**.
+  
+  1. Selecciona el environment **dev** (arriba a la derecha).
+  2. Copia `.env.example` a `.env` y pon el `COGNITO_CLIENT_SECRET`.
+  3. Ejecuta **01 Cognito / Obtener token** (guarda `access_token` automaticamente).
+  4. Ejecuta las demas requests.
+  
+  Notas:
+  - El APIGW es privado: la carpeta **02 APIGW directo** (6 operaciones) solo funciona desde una red con ruta a 10.31.x.x (VPN/VPC).
+  - Usa IP + header `Host: myc-apigw.dev.aws.transbank.local`. Sin el Host correcto el APIGW responde 403 Forbidden.
+  - Certificado interno: desactiva "SSL/TLS Certificate Verification" en Preferences de Bruno.
+  - Las carpetas **03** (6 operaciones) y **04** (escenarios X-Mock-Status) llaman a la app Mule en CloudHub, que hace todo el flujo por ti (no necesita token ni VPN).
+}

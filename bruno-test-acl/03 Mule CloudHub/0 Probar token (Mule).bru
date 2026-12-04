@@ -1,0 +1,22 @@
+meta {
+  name: 0 Probar token (Mule)
+  type: http
+  seq: 0
+}
+
+get {
+  url: {{mule_url}}/api/token
+  body: none
+  auth: none
+}
+
+tests {
+  test("HTTP 200 y token ok", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.ok).to.equal(true);
+  });
+}
+
+docs {
+  La app Mule obtiene el token de Cognito y devuelve un preview (no expone el token completo).
+}

@@ -1,0 +1,33 @@
+meta {
+  name: 07 Abonos 422
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{mule_url}}/api/v1/merchants/{{document_number}}/payouts?startDate={{start_date}}&endDate={{end_date}}&accounts={{accounts}}&paymentMethods={{payment_methods}}
+  body: none
+  auth: none
+}
+
+params:query {
+  startDate: {{start_date}}
+  endDate: {{end_date}}
+  accounts: {{accounts}}
+  paymentMethods: {{payment_methods}}
+}
+
+headers {
+  Accept: application/json
+  X-Mock-Status: 422
+}
+
+tests {
+  test("HTTP 422", function () {
+    expect(res.status).to.equal(422);
+  });
+}
+
+docs {
+  Escenario mock via header X-Mock-Status (solo DEV). Valores: empty, 400, 401, 403, 404, 422, 429, 500, 502, 503, 504.
+}

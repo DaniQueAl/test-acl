@@ -1,0 +1,38 @@
+meta {
+  name: 2 Actualizar comercio
+  type: http
+  seq: 2
+}
+
+patch {
+  url: https://{{apigw_host}}/api/v1/merchants/{{document_number}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{access_token}}
+}
+
+headers {
+  Host: {{apigw_host_header}}
+  Accept: application/json
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "meta": { "_rqDateTime": "2026-12-02T18:00:00Z" },
+    "data": { "fantasyName": "DEMO LOCAL" }
+  }
+}
+
+tests {
+  test("HTTP 200", function () {
+    expect(res.status).to.equal(200);
+  });
+}
+
+docs {
+  PATCH /{documentNumber} con body {meta, data}. settlementModel no es modificable (422).
+}

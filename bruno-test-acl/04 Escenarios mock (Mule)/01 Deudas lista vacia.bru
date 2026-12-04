@@ -1,0 +1,26 @@
+meta {
+  name: 01 Deudas lista vacia
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{mule_url}}/api/v1/merchants/{{document_number}}/debts
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  X-Mock-Status: empty
+}
+
+tests {
+  test("HTTP 200", function () {
+    expect(res.status).to.equal(200);
+  });
+}
+
+docs {
+  Escenario mock via header X-Mock-Status (solo DEV). Valores: empty, 400, 401, 403, 404, 422, 429, 500, 502, 503, 504.
+}

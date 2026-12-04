@@ -1,0 +1,14 @@
+# ============================================================
+# Propiedades SENSIBLES para el entorno: DEV
+# Se leen con el prefijo secure:: y el archivo NUNCA se
+# commitea con valores reales: cifrar con la clave del entorno
+# (AES/CBC) usando el mule.key provisto al desplegar.
+# ============================================================
+
+cognito:
+  clientId: "CHANGE_ME"
+  clientSecret: "CHANGE_ME"
+
+tls:
+  truststore:
+    password: "CHANGE_ME"

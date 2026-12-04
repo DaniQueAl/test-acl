@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="
+		http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+		http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+	<!--
+		ORQUESTADOR DEUDAS:
+		GET /clientes/{clienteId}/deudas -> ACL GET /{documentNumber}/debts
+		- page base 1 (Transbank) -> base 0 (ACL): page - 1
+		- sort fijo: dueDate,asc
+		- size se propaga tal cual
+	-->
+
+	<sub-flow name="get-deudas-orchestrator-subflow">
+		<!-- Construye la llamada al ACL (query params mapeados) -->
+		<ee:transform doc:name="Armar request deudas">
+			<ee:message>
+				<ee:set-variable variableName="aclMethod"><![CDATA[GET]]></ee:set-variable>
+				<ee:set-variable variableName="aclPath"><![CDATA[#['/' ++ vars.clienteId ++ '/debts']]></ee:set-variable>
+			</ee:message>
+			<ee:variables>
+				<ee:set-variable variableName="aclQueryParams" resource="dwl/build-deudas-request.dwl" />
+				<ee:set-variable variableName="mockStatus"><![CDATA[if (p('mule.env') == 'dev') attributes.headers['x-mock-status'] else null]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+
+		<flow-ref name="acl-call-subflow" doc:name="Cliente ACL" />
+
+		<!-- 4xx de contrato: traducir sin reintento -->
+		<choice doc:name="Status 4xx de contrato?">
+			<when expression="#[[400, 403, 404, 422] contains vars.aclStatus]">
+				<ee:transform doc:name="Traducir error de contrato">
+					<ee:message>
+						<ee:set-payload resource="dwl/map-acl-error.dwl" />
+					</ee:message>
+					<ee:variables>
+						<ee:set-variable variableName="httpStatus"><![CDATA[vars.aclStatus]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</when>
+			<when expression="#[vars.aclStatus != 200]">
+				<raise-error type="ACL:BACKEND_ERROR" description="ACL respondio un status inesperado: #[vars.aclStatus]" />
+			</when>
+			<otherwise>
+				<ee:transform doc:name="Mapear respuesta deudas">
+					<ee:message>
+						<ee:set-payload resource="dwl/map-deudas-response.dwl" />
+					</ee:message>
+					<ee:variables>
+						<ee:set-variable variableName="httpStatus"><![CDATA[200]]></ee:set-variable>
+						<ee:set-variable variableName="responseHeaders"><![CDATA[#[output application/java
+---
+{
+	("x-amzn-RequestId": vars.amznRequestId) if (vars.amznRequestId != null),
+	"X-Correlation-ID": correlationId
+}]]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</otherwise>
+		</choice>
+	</sub-flow>
+
+</mule>

@@ -1,0 +1,25 @@
+meta {
+  name: 1 Consultar comercio
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{mule_url}}/api/v1/merchants/{{document_number}}
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+}
+
+tests {
+  test("HTTP 200", function () {
+    expect(res.status).to.equal(200);
+  });
+}
+
+docs {
+  Via app Mule (no requiere token ni VPN). Devuelve status y body del backend tal cual; revisar headers x-amzn-RequestId y X-Correlation-ID (buscar este ultimo en Runtime Manager > Logs, categoria EVIDENCIA).
+}

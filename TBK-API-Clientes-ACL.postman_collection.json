@@ -1,0 +1,1088 @@
+{
+  "info": {
+    "name": "TBK - API Clientes ACL (Mule CloudHub DEV)",
+    "description": "API Clientes ACL expuesta por la app Mule test-acl en CloudHub DEV.\nTodo va escrito en cada request (sin environments ni variables).\nRequiere headers client_id/client_secret (policy Client ID Enforcement en API Manager, API 21335380). No requiere token de Cognito ni VPN: la app Mule obtiene el token de Cognito y llama al API Gateway.\nX-Mock-Status (solo DEV) fuerza respuestas: empty, 400, 401, 403, 404, 422, 429, 500, 502, 503, 504.\nCada respuesta trae x-amzn-RequestId y X-Correlation-ID (buscar este último en Runtime Manager > Logs, categoría EVIDENCIA).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "01 Operaciones",
+      "item": [
+        {
+          "name": "1. Consultar comercio",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "client_id",
+                "value": "ab66b0c26d4d4f77a9dc8c4eaeadfe44"
+              },
+              {
+                "key": "client_secret",
+                "value": "c831730de3744914aDd240c6670fc9aF"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "https://test-acl-sv8bi0.ee5no5.usa-e1.cloudhub.io/api/v1/merchants/765432103",
+              "protocol": "https",
+              "host": [
+                "test-acl-sv8bi0",
+                "ee5no5",
+                "usa-e1",
+                "cloudhub",
+                "io"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "merchants",
+                "765432103"
+              ]
+            },
+            "description": "GET /api/v1/merchants/{documentNumber}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. Consultar comercio (paginación + sucursal)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "client_id",
+                "value": "ab66b0c26d4d4f77a9dc8c4eaeadfe44"
+              },
+              {
+                "key": "client_secret",
+                "value": "c831730de3744914aDd240c6670fc9aF"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "https://test-acl-sv8bi0.ee5no5.usa-e1.cloudhub.io/api/v1/merchants/765432103?page=0&size=20&sort=branchIdentifier,asc&branchIdentifier=1001",
+              "protocol": "https",
+              "host": [
+                "test-acl-sv8bi0",
+                "ee5no5",
+                "usa-e1",
+                "cloudhub",
+                "io"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "merchants",
+                "765432103"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                },
+                {
+                  "key": "sort",
+                  "value": "branchIdentifier,asc"
+                },
+                {
+                  "key": "branchIdentifier",
+                  "value": "1001"
+                }
+              ]
+            },
+            "description": "Query opcionales: page, size, sort, branchIdentifier"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. Actualizar comercio",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "client_id",
+                "value": "ab66b0c26d4d4f77a9dc8c4eaeadfe44"
+              },
+              {
+                "key": "client_secret",
+                "value": "c831730de3744914aDd240c6670fc9aF"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "https://test-acl-sv8bi0.ee5no5.usa-e1.cloudhub.io/api/v1/merchants/765432103",
+              "protocol": "https",
+              "host": [
+                "test-acl-sv8bi0",
+                "ee5no5",
+                "usa-e1",
+                "cloudhub",
+                "io"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "merchants",
+                "765432103"
+              ]
+            },
+            "description": "PATCH con body {meta, data}. settlementModel no es modificable.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"meta\": { \"_rqDateTime\": \"2026-12-02T18:00:00Z\" },\n  \"data\": { \"fantasyName\": \"DEMO LOCAL\" }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. Consultar deudas",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "client_id",
+                "value": "ab66b0c26d4d4f77a9dc8c4eaeadfe44"
+              },
+              {
+                "key": "client_secret",
+                "value": "c831730de3744914aDd240c6670fc9aF"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "https://test-acl-sv8bi0.ee5no5.usa-e1.cloudhub.io/api/v1/merchants/765432103/debts",
+              "protocol": "https",
+              "host": [
+                "test-acl-sv8bi0",
+                "ee5no5",
+                "usa-e1",
+                "cloudhub",
+                "io"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "merchants",
+                "765432103",
+                "debts"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5. Detalle de abonos",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "client_id",
+                "value": "ab66b0c26d4d4f77a9dc8c4eaeadfe44"
+              },
+              {
+                "key": "client_secret",
+                "value": "c831730de3744914aDd240c6670fc9aF"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "https://test-acl-sv8bi0.ee5no5.usa-e1.cloudhub.io/api/v1/merchants/765432103/payouts?startDate=2026-11-01&endDate=2026-11-07&accounts=123456789&paymentMethods=C",
+              "protocol": "https",
+              "host": [
+                "test-acl-sv8bi0",
+                "ee5no5",
+                "usa-e1",
+                "cloudhub",
+                "io"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "merchants",
+                "765432103",
+                "payouts"
+              ],
+              "query": [
+                {
+                  "key": "startDate",
+                  "value": "2026-11-01"
+                },
+                {
+                  "key": "endDate",
+                  "value": "2026-11-07"
+                },
+                {
+                  "key": "accounts",
+                  "value": "123456789"
+                },
+                {
+                  "key": "paymentMethods",
+                  "value": "C"
+                }
+              ]
+            },
+            "description": "Requeridos: startDate, endDate (máx 31 días), accounts, paymentMethods (C,D,P)"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6. Totales de abonos",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "client_id",
+                "value": "ab66b0c26d4d4f77a9dc8c4eaeadfe44"
+              },
+              {
+                "key": "client_secret",
+                "value": "c831730de3744914aDd240c6670fc9aF"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "https://test-acl-sv8bi0.ee5no5.usa-e1.cloudhub.io/api/v1/merchants/765432103/payouts/totals?startDate=2026-11-01&endDate=2026-11-07&accounts=123456789&paymentMethods=C",
+              "protocol": "https",
+              "host": [
+                "test-acl-sv8bi0",
+                "ee5no5",
+                "usa-e1",
+                "cloudhub",
+                "io"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "merchants",
+                "765432103",
+                "payouts",
+                "totals"
+              ],
+              "query": [
+                {
+                  "key": "startDate",
+                  "value": "2026-11-01"
+                },
+                {
+                  "key": "endDate",
+                  "value": "2026-11-07"
+                },
+                {
+                  "key": "accounts",
+                  "value": "123456789"
+                },
+                {
+                  "key": "paymentMethods",
+                  "value": "C"
+                }
+              ]
+            },
+            "description": "Mismos parámetros que detalle de abonos"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "7. Consultar retenciones",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "client_id",
+                "value": "ab66b0c26d4d4f77a9dc8c4eaeadfe44"
+              },
+              {
+                "key": "client_secret",
+                "value": "c831730de3744914aDd240c6670fc9aF"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "https://test-acl-sv8bi0.ee5no5.usa-e1.cloudhub.io/api/v1/merchants/765432103/withholdings",
+              "protocol": "https",
+              "host": [
+                "test-acl-sv8bi0",
+                "ee5no5",
+                "usa-e1",
+                "cloudhub",
+                "io"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "merchants",
+                "765432103",
+                "withholdings"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 Escenarios mock (X-Mock-Status)",
+      "item": [
+        {
+          "name": "08. Deudas - lista vacía",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "client_id",
+                "value": "ab66b0c26d4d4f77a9dc8c4eaeadfe44"
+              },
+              {
+                "key": "client_secret",
+                "value": "c831730de3744914aDd240c6670fc9aF"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Mock-Status",
+                "value": "empty"
+              }
+            ],
+            "url": {
+              "raw": "https://test-acl-sv8bi0.ee5no5.usa-e1.cloudhub.io/api/v1/merchants/765432103/debts",
+              "protocol": "https",
+              "host": [
+                "test-acl-sv8bi0",
+                "ee5no5",
+                "usa-e1",
+                "cloudhub",
+                "io"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "merchants",
+                "765432103",
+                "debts"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "09. Detalle de abonos - lista vacía",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "client_id",
+                "value": "ab66b0c26d4d4f77a9dc8c4eaeadfe44"
+              },
+              {
+                "key": "client_secret",
+                "value": "c831730de3744914aDd240c6670fc9aF"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Mock-Status",
+                "value": "empty"
+              }
+            ],
+            "url": {
+              "raw": "https://test-acl-sv8bi0.ee5no5.usa-e1.cloudhub.io/api/v1/merchants/765432103/payouts?startDate=2026-11-01&endDate=2026-11-07&accounts=123456789&paymentMethods=C",
+              "protocol": "https",
+              "host": [
+                "test-acl-sv8bi0",
+                "ee5no5",
+                "usa-e1",
+                "cloudhub",
+                "io"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "merchants",
+                "765432103",
+                "payouts"
+              ],
+              "query": [
+                {
+                  "key": "startDate",
+                  "value": "2026-11-01"
+                },
+                {
+                  "key": "endDate",
+                  "value": "2026-11-07"
+                },
+                {
+                  "key": "accounts",
+                  "value": "123456789"
+                },
+                {
+                  "key": "paymentMethods",
+                  "value": "C"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "10. Totales de abonos - lista vacía",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "client_id",
+                "value": "ab66b0c26d4d4f77a9dc8c4eaeadfe44"
+              },
+              {
+                "key": "client_secret",
+                "value": "c831730de3744914aDd240c6670fc9aF"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Mock-Status",
+                "value": "empty"
+              }
+            ],
+            "url": {
+              "raw": "https://test-acl-sv8bi0.ee5no5.usa-e1.cloudhub.io/api/v1/merchants/765432103/payouts/totals?startDate=2026-11-01&endDate=2026-11-07&accounts=123456789&paymentMethods=C",
+              "protocol": "https",
+              "host": [
+                "test-acl-sv8bi0",
+                "ee5no5",
+                "usa-e1",
+                "cloudhub",
+                "io"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "merchants",
+                "765432103",
+                "payouts",
+                "totals"
+              ],
+              "query": [
+                {
+                  "key": "startDate",
+                  "value": "2026-11-01"
+                },
+                {
+                  "key": "endDate",
+                  "value": "2026-11-07"
+                },
+                {
+                  "key": "accounts",
+                  "value": "123456789"
+                },
+                {
+                  "key": "paymentMethods",
+                  "value": "C"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "11. Retenciones - lista vacía",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "client_id",
+                "value": "ab66b0c26d4d4f77a9dc8c4eaeadfe44"
+              },
+              {
+                "key": "client_secret",
+                "value": "c831730de3744914aDd240c6670fc9aF"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Mock-Status",
+                "value": "empty"
+              }
+            ],
+            "url": {
+              "raw": "https://test-acl-sv8bi0.ee5no5.usa-e1.cloudhub.io/api/v1/merchants/765432103/withholdings",
+              "protocol": "https",
+              "host": [
+                "test-acl-sv8bi0",
+                "ee5no5",
+                "usa-e1",
+                "cloudhub",
+                "io"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "merchants",
+                "765432103",
+                "withholdings"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "12. Consultar comercio - error 400",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "client_id",
+                "value": "ab66b0c26d4d4f77a9dc8c4eaeadfe44"
+              },
+              {
+                "key": "client_secret",
+                "value": "c831730de3744914aDd240c6670fc9aF"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Mock-Status",
+                "value": "400"
+              }
+            ],
+            "url": {
+              "raw": "https://test-acl-sv8bi0.ee5no5.usa-e1.cloudhub.io/api/v1/merchants/765432103",
+              "protocol": "https",
+              "host": [
+                "test-acl-sv8bi0",
+                "ee5no5",
+                "usa-e1",
+                "cloudhub",
+                "io"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "merchants",
+                "765432103"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "13. Actualizar comercio - error 422",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "client_id",
+                "value": "ab66b0c26d4d4f77a9dc8c4eaeadfe44"
+              },
+              {
+                "key": "client_secret",
+                "value": "c831730de3744914aDd240c6670fc9aF"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Mock-Status",
+                "value": "422"
+              }
+            ],
+            "url": {
+              "raw": "https://test-acl-sv8bi0.ee5no5.usa-e1.cloudhub.io/api/v1/merchants/765432103",
+              "protocol": "https",
+              "host": [
+                "test-acl-sv8bi0",
+                "ee5no5",
+                "usa-e1",
+                "cloudhub",
+                "io"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "merchants",
+                "765432103"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"meta\": { \"_rqDateTime\": \"2026-12-02T18:00:00Z\" },\n  \"data\": { \"fantasyName\": \"DEMO LOCAL\" }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 422\", function () { pm.response.to.have.status(422); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "14. Detalle de abonos - error 422",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "client_id",
+                "value": "ab66b0c26d4d4f77a9dc8c4eaeadfe44"
+              },
+              {
+                "key": "client_secret",
+                "value": "c831730de3744914aDd240c6670fc9aF"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Mock-Status",
+                "value": "422"
+              }
+            ],
+            "url": {
+              "raw": "https://test-acl-sv8bi0.ee5no5.usa-e1.cloudhub.io/api/v1/merchants/765432103/payouts?startDate=2026-11-01&endDate=2026-11-07&accounts=123456789&paymentMethods=C",
+              "protocol": "https",
+              "host": [
+                "test-acl-sv8bi0",
+                "ee5no5",
+                "usa-e1",
+                "cloudhub",
+                "io"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "merchants",
+                "765432103",
+                "payouts"
+              ],
+              "query": [
+                {
+                  "key": "startDate",
+                  "value": "2026-11-01"
+                },
+                {
+                  "key": "endDate",
+                  "value": "2026-11-07"
+                },
+                {
+                  "key": "accounts",
+                  "value": "123456789"
+                },
+                {
+                  "key": "paymentMethods",
+                  "value": "C"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 422\", function () { pm.response.to.have.status(422); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "15. Deudas - error 429",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "client_id",
+                "value": "ab66b0c26d4d4f77a9dc8c4eaeadfe44"
+              },
+              {
+                "key": "client_secret",
+                "value": "c831730de3744914aDd240c6670fc9aF"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Mock-Status",
+                "value": "429"
+              }
+            ],
+            "url": {
+              "raw": "https://test-acl-sv8bi0.ee5no5.usa-e1.cloudhub.io/api/v1/merchants/765432103/debts",
+              "protocol": "https",
+              "host": [
+                "test-acl-sv8bi0",
+                "ee5no5",
+                "usa-e1",
+                "cloudhub",
+                "io"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "merchants",
+                "765432103",
+                "debts"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 429\", function () { pm.response.to.have.status(429); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "16. Retenciones - error 503",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "client_id",
+                "value": "ab66b0c26d4d4f77a9dc8c4eaeadfe44"
+              },
+              {
+                "key": "client_secret",
+                "value": "c831730de3744914aDd240c6670fc9aF"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Mock-Status",
+                "value": "503"
+              }
+            ],
+            "url": {
+              "raw": "https://test-acl-sv8bi0.ee5no5.usa-e1.cloudhub.io/api/v1/merchants/765432103/withholdings",
+              "protocol": "https",
+              "host": [
+                "test-acl-sv8bi0",
+                "ee5no5",
+                "usa-e1",
+                "cloudhub",
+                "io"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "merchants",
+                "765432103",
+                "withholdings"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 503\", function () { pm.response.to.have.status(503); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "17. Deudas - 404 documento inexistente",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "client_id",
+                "value": "ab66b0c26d4d4f77a9dc8c4eaeadfe44"
+              },
+              {
+                "key": "client_secret",
+                "value": "c831730de3744914aDd240c6670fc9aF"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "https://test-acl-sv8bi0.ee5no5.usa-e1.cloudhub.io/api/v1/merchants/111111111/debts",
+              "protocol": "https",
+              "host": [
+                "test-acl-sv8bi0",
+                "ee5no5",
+                "usa-e1",
+                "cloudhub",
+                "io"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "merchants",
+                "111111111",
+                "debts"
+              ]
+            },
+            "description": "Documento distinto a 765432103, sin X-Mock-Status"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", function () { pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 Utilidad",
+      "item": [
+        {
+          "name": "18. Verificar token Cognito",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "client_id",
+                "value": "ab66b0c26d4d4f77a9dc8c4eaeadfe44"
+              },
+              {
+                "key": "client_secret",
+                "value": "c831730de3744914aDd240c6670fc9aF"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "https://test-acl-sv8bi0.ee5no5.usa-e1.cloudhub.io/api/token",
+              "protocol": "https",
+              "host": [
+                "test-acl-sv8bi0",
+                "ee5no5",
+                "usa-e1",
+                "cloudhub",
+                "io"
+              ],
+              "path": [
+                "api",
+                "token"
+              ]
+            },
+            "description": "La app Mule obtiene el token de Cognito y devuelve un preview"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

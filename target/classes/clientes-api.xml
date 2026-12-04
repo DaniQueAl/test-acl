@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="
+		http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+		http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+
+	<!--
+		API CANONICA (contrato Transbank - clientes-prc-api):
+		  GET /api/v1/clientes/{clienteId}/deudas       -> ACL GET /{documentNumber}/debts
+		  GET /api/v1/clientes/{clienteId}/abonos       -> scatter-gather: payouts (completo) + payouts/totals (paginado)
+		  GET /api/v1/clientes/{clienteId}/retenciones  -> withholdings
+		Respuestas y errores en el modelo canonico Transbank {meta, data, _pagination} / {meta, errors[]}.
+	-->
+
+	<flow name="clientes-api-main-flow">
+		<http:listener doc:name="/api/v1/clientes/*" config-ref="HTTP_Listener_config" path="/api/v1/clientes/*"
+			allowedMethods="GET">
+			<http:response statusCode="#[vars.httpStatus default 200]">
+				<http:headers><![CDATA[#[vars.responseHeaders default {}]]]></http:headers>
+			</http:response>
+			<http:error-response statusCode="#[vars.httpStatus default 500]">
+				<http:body><![CDATA[#[payload]]]></http:body>
+				<http:headers><![CDATA[#[vars.responseHeaders default {}]]]></http:headers>
+			</http:error-response>
+		</http:listener>
+
+		<!-- Resuelve operacion y clienteId a partir del metodo y la ruta -->
+		<ee:transform doc:name="Resolver operacion">
+			<ee:variables>
+				<ee:set-variable variableName="route"><![CDATA[%dw 2.0
+output application/java
+var segs = ((attributes.requestPath replace /^\/api\/v1\/clientes\/?/ with "") splitBy "/") filter (!isEmpty($))
+var m = attributes.method
+var rest = if (sizeOf(segs) > 1) (segs[1 to -1] joinBy "/") else ""
+var op = if (sizeOf(segs) == 0) null
+	else if (m == "GET" and rest == "deudas") "deudas"
+	else if (m == "GET" and rest == "abonos") "abonos"
+	else if (m == "GET" and rest == "retenciones") "retenciones"
+	else null
+---
+{
+	operation: op,
+	clienteId: segs[0]
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<set-variable variableName="operation" value="#[vars.route.operation]" doc:name="operation" />
+		<set-variable variableName="clienteId" value="#[vars.route.clienteId]" doc:name="clienteId" />
+
+		<!-- LOG ENTRADA (RUT enmascarado) -->
+		<ee:transform doc:name="Log entrada">
+			<ee:message>
+				<ee:set-variable variableName="logMsg" resource="dwl/log-entrada.dwl" />
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" category="${log.category}" doc:name="LOG ENTRADA" message="#[vars.logMsg]" />
+
+		<choice doc:name="Operacion?">
+			<when expression="#[vars.operation == 'deudas']">
+				<flow-ref name="get-deudas-orchestrator-subflow" doc:name="Orquestador deudas" />
+			</when>
+			<when expression="#[vars.operation == 'abonos']">
+				<flow-ref name="get-abonos-orchestrator-subflow" doc:name="Orquestador abonos" />
+			</when>
+			<when expression="#[vars.operation == 'retenciones']">
+				<flow-ref name="get-retenciones-orchestrator-subflow" doc:name="Orquestador retenciones" />
+			</when>
+			<otherwise>
+				<raise-error type="ACL:ROUTE_NOT_FOUND" description="Ruta no soportada por la API canonica" />
+			</otherwise>
+		</choice>
+
+		<!-- LOG SALIDA -->
+		<logger level="INFO" category="${log.category}" doc:name="LOG SALIDA"
+			message="#['6. SALIDA de la app Mule - operacion: ' ++ (vars.operation default '') ++ ' - HTTP ' ++ ((vars.httpStatus default 200) as String) ++ ' - correlationId: ' ++ correlationId ++ ' - x-amzn-RequestId: ' ++ (vars.amznRequestId default 'n/a')]" />
+
+		<error-handler ref="clientes-global-error-handler" />
+	</flow>
+
+</mule>

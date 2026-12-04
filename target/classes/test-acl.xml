@@ -1,0 +1,417 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:tls="http://www.mulesoft.org/schema/mule/tls"
+	xmlns:os="http://www.mulesoft.org/schema/mule/os"
+	xmlns:secure-properties="http://www.mulesoft.org/schema/mule/secure-properties"
+	xmlns:api-gateway="http://www.mulesoft.org/schema/mule/api-gateway"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="
+		http://www.mulesoft.org/schema/mule/api-gateway http://www.mulesoft.org/schema/mule/api-gateway/current/mule-api-gateway.xsd
+		http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+		http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+		http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+		http://www.mulesoft.org/schema/mule/tls http://www.mulesoft.org/schema/mule/tls/current/mule-tls.xsd
+		http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd
+		http://www.mulesoft.org/schema/mule/secure-properties http://www.mulesoft.org/schema/mule/secure-properties/current/mule-secure-properties.xsd">
+
+	<!--
+		API Clientes ACL - prueba DEV (insumo System API)
+		Expone las 6 operaciones del backend bajo el mismo path:
+		  GET   /api/v1/merchants/{documentNumber}
+		  PATCH /api/v1/merchants/{documentNumber}
+		  GET   /api/v1/merchants/{documentNumber}/debts
+		  GET   /api/v1/merchants/{documentNumber}/payouts
+		  GET   /api/v1/merchants/{documentNumber}/payouts/totals
+		  GET   /api/v1/merchants/{documentNumber}/withholdings
+		Reenvia query params, body (PATCH) y X-Mock-Status; devuelve status y body del backend tal cual.
+	-->
+
+	<!-- ===================== CONFIG ===================== -->
+
+	<!-- Default para ejecucion local; -Dmule.env=<dev|qa|prod> lo sobreescribe -->
+	<global-property name="mule.env" value="dev" doc:name="mule.env" />
+
+	<configuration-properties doc:name="Propiedades comunes" file="config/config-common.yaml" />
+	<configuration-properties doc:name="Propiedades de entorno" file="config/config-${mule.env}.yaml" />
+
+	<!-- mule.key NUNCA se commitea: se provee como secure property al desplegar -->
+	<secure-properties:config name="secure-properties-config" doc:name="Secure properties"
+		file="config/config-secure-${mule.env}.yaml" key="${mule.key}">
+		<secure-properties:encrypt algorithm="AES" mode="CBC" />
+	</secure-properties:config>
+
+	<!-- Cache del token Cognito: TTL menor a la vida real del token (3600 s) -->
+	<os:object-store name="cognito-token-object-store" doc:name="Cognito token store"
+		persistent="false" entryTtl="${cognito.tokenTtlMinutes}" entryTtlUnit="MINUTES" />
+
+	<!-- API Autodiscovery: vincula la app con la instancia de API Manager (policies, analytics, SLA) -->
+	<api-gateway:autodiscovery apiId="${api.id}" ignoreBasePath="true" doc:name="API Autodiscovery" flowRef="acl-api-flow" />
+
+	<!-- Listener: CloudHub expone el puerto 8081 -->
+	<http:listener-config name="HTTP_Listener_config" doc:name="HTTP Listener config">
+		<http:listener-connection host="0.0.0.0" port="8081" />
+	</http:listener-config>
+
+	<!-- Cognito (token OAuth2 client_credentials) -->
+	<http:request-config name="Cognito_Request_config" doc:name="Cognito Request config"
+		responseTimeout="${cognito.responseTimeout}">
+		<http:request-connection protocol="${cognito.protocol}" host="${cognito.host}" port="${cognito.port}" />
+	</http:request-config>
+
+	<!-- API Gateway ACL (timeouts del documento: 5 s conexion / 15 s total).
+	     En DEV insecure=true (ignora path/password); en entornos superiores poner
+	     tls.truststore.insecure=false para usar el truststore real con su password secure::. -->
+	<http:request-config name="ApiGw_Request_config" doc:name="ApiGw Request config" responseTimeout="${apigw.responseTimeout}">
+		<http:request-connection protocol="${apigw.protocol}" host="${apigw.host}" port="${apigw.port}" connectionIdleTimeout="${apigw.connectionIdleTimeout}">
+			<tls:context>
+				<tls:trust-store path="${tls.truststore.path}" password="${secure::tls.truststore.password}" insecure="${tls.truststore.insecure}" />
+			</tls:context>
+		</http:request-connection>
+	</http:request-config>
+
+	<!-- ===================== API UNICA: /api/v1/merchants/* (un solo listener => la policy cubre todo) ===================== -->
+	<!--
+		GET   /{documentNumber}                 -> merchant
+		PATCH /{documentNumber}                 -> patch
+		GET   /{documentNumber}/debts           -> debts
+		GET   /{documentNumber}/payouts         -> payouts
+		GET   /{documentNumber}/payouts/totals  -> totals
+		GET   /{documentNumber}/withholdings    -> withholdings
+	-->
+	<flow name="acl-api-flow">
+		<http:listener doc:name="/api/v1/merchants/*" config-ref="HTTP_Listener_config" path="/api/v1/merchants/*" allowedMethods="GET,PATCH">
+			<http:response statusCode="#[vars.httpStatus default 200]">
+				<http:headers><![CDATA[#[vars.responseHeaders default {}]]]></http:headers>
+			</http:response>
+			<http:error-response statusCode="#[vars.httpStatus default 500]">
+				<http:body><![CDATA[#[payload]]]></http:body>
+				<http:headers><![CDATA[#[vars.responseHeaders default {}]]]></http:headers>
+			</http:error-response>
+		</http:listener>
+
+		<!-- Resuelve la operacion a partir del metodo y la ruta -->
+		<ee:transform doc:name="Resolver operacion">
+			<ee:variables>
+				<ee:set-variable variableName="route"><![CDATA[%dw 2.0
+output application/java
+var segs = ((attributes.requestPath replace /^\/api\/v1\/merchants\/?/ with "") splitBy "/") filter (!isEmpty($))
+var m = attributes.method
+var rest = if (sizeOf(segs) > 1) (segs[1 to -1] joinBy "/") else ""
+var op = if (sizeOf(segs) == 0) null
+	else if (rest == "" and m == "GET") "merchant"
+	else if (rest == "" and m == "PATCH") "patch"
+	else if (m == "GET" and rest == "debts") "debts"
+	else if (m == "GET" and rest == "payouts") "payouts"
+	else if (m == "GET" and rest == "payouts/totals") "totals"
+	else if (m == "GET" and rest == "withholdings") "withholdings"
+	else null
+---
+{
+	operation: op,
+	documentNumber: segs[0],
+	subPath: if (rest == "") "" else "/" ++ rest
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<set-variable variableName="operation" value="#[vars.route.operation]" doc:name="operation" />
+		<set-variable variableName="documentNumber" value="#[vars.route.documentNumber]" doc:name="documentNumber" />
+		<set-variable variableName="subPath" value="#[vars.route.subPath]" doc:name="subPath" />
+
+		<choice doc:name="Operacion valida?">
+			<when expression="#[vars.operation != null]">
+				<flow-ref name="acl-backend-call-flow" doc:name="Llamar backend ACL" />
+			</when>
+			<otherwise>
+				<ee:transform doc:name="404 recurso no existe">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	errors: [
+		{
+			code: "NOT_FOUND",
+			status: "404",
+			title: "Recurso no encontrado.",
+			detail: attributes.method ++ " " ++ attributes.requestPath ++ " no es una operacion de la API."
+		}
+	],
+	meta: {
+		"_msgId": correlationId,
+		"_version": "1.0.0"
+	}
+}]]></ee:set-payload>
+					</ee:message>
+					<ee:variables>
+						<ee:set-variable variableName="httpStatus"><![CDATA[404]]></ee:set-variable>
+						<ee:set-variable variableName="responseHeaders"><![CDATA[{ "X-Correlation-ID": correlationId }]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<logger level="WARN" category="EVIDENCIA" message="#['X. RUTA NO SOPORTADA ' ++ attributes.method ++ ' ' ++ attributes.requestPath ++ ' - correlationId: ' ++ correlationId]" doc:name="LOG 404" />
+			</otherwise>
+		</choice>
+	</flow>
+
+	<!-- ===================== FLUJO COMUN: token + llamada al backend ACL ===================== -->
+	<flow name="acl-backend-call-flow">
+		<!-- Captura lo que llego antes de que el token pise el payload -->
+		<ee:transform doc:name="Captura request de entrada">
+			<ee:variables>
+				<ee:set-variable variableName="method"><![CDATA[attributes.method]]></ee:set-variable>
+				<ee:set-variable variableName="queryParams"><![CDATA[attributes.queryParams default {}]]></ee:set-variable>
+				<ee:set-variable variableName="mockStatus"><![CDATA[if (p('acl.allowMockStatus') == "true") attributes.headers['x-mock-status'] else null]]></ee:set-variable>
+				<ee:set-variable variableName="requestBody"><![CDATA[%dw 2.0
+output application/json
+---
+if (attributes.method == "PATCH") payload else null]]></ee:set-variable>
+				<ee:set-variable variableName="logMsg"><![CDATA[%dw 2.0
+output application/json indent=true
+---
+{
+	paso: "1. ENTRADA a la app Mule",
+	operacion: vars.operation,
+	correlationId: correlationId,
+	timestamp: now(),
+	metodo: attributes.method,
+	requestUri: attributes.requestUri,
+	remoteAddress: attributes.remoteAddress,
+	documentNumber: vars.documentNumber,
+	queryParams: attributes.queryParams,
+	xMockStatus: attributes.headers['x-mock-status'],
+	headers: attributes.headers - "authorization",
+	body: if (attributes.method == "PATCH") payload else null
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<logger level="INFO" category="EVIDENCIA" message="#[vars.logMsg]" doc:name="LOG ENTRADA" />
+
+		<flow-ref name="get-token-subflow" doc:name="Obtener token" />
+
+		<!-- LOG 4: REQUEST AL APIGW -->
+		<ee:transform doc:name="Arma log REQUEST APIGW">
+			<ee:variables>
+				<ee:set-variable variableName="backendPath"><![CDATA[p('apigw.basePath') ++ "/" ++ vars.documentNumber ++ vars.subPath]]></ee:set-variable>
+				<ee:set-variable variableName="logMsg"><![CDATA[%dw 2.0
+output application/json indent=true
+var hostHeader = p('apigw.hostHeader')
+var sendHost = !isEmpty(hostHeader)
+var qs = ((vars.queryParams default {}) pluck ((v, k) -> (k as String) ++ "=" ++ (v as String))) joinBy "&"
+var url = "https://" ++ p('apigw.host') ++ ":" ++ p('apigw.port') ++ p('apigw.basePath') ++ "/" ++ vars.documentNumber ++ vars.subPath ++ (if (isEmpty(qs)) "" else "?" ++ qs)
+var tokenMask = (vars.accessToken[0 to 19] default "") ++ "...(oculto)"
+---
+{
+	paso: "4. REQUEST al API Gateway ACL",
+	operacion: vars.operation,
+	correlationId: correlationId,
+	timestamp: now(),
+	apigwHostConfigurado: p('apigw.host'),
+	metodo: vars.method,
+	url: url,
+	headers: {
+		(Host: hostHeader) if (sendHost),
+		Authorization: "Bearer " ++ tokenMask,
+		Accept: "application/json",
+		("Content-Type": "application/json") if (vars.method == "PATCH"),
+		("X-Mock-Status": vars.mockStatus) if (!isEmpty(vars.mockStatus))
+	},
+	body: vars.requestBody,
+	curlEquivalente: "curl -skv --connect-timeout 5 --max-time 15 -X " ++ vars.method ++ " '" ++ url ++ "'"
+		++ (if (sendHost) " -H 'Host: " ++ hostHeader ++ "'" else "")
+		++ " -H 'Authorization: Bearer <ACCESS_TOKEN>' -H 'Accept: application/json'"
+		++ (if (!isEmpty(vars.mockStatus)) " -H 'X-Mock-Status: " ++ vars.mockStatus ++ "'" else "")
+		++ (if (vars.method == "PATCH") " -H 'Content-Type: application/json' --data-raw '" ++ write(vars.requestBody, "application/json", {indent: false}) ++ "'" else "")
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<logger level="INFO" category="EVIDENCIA" message="#[vars.logMsg]" doc:name="LOG REQUEST APIGW" />
+
+		<http:request method="#[vars.method]" doc:name="Llamar APIGW ACL" config-ref="ApiGw_Request_config" path="#[vars.backendPath]">
+			<http:body><![CDATA[#[vars.requestBody]]]></http:body>
+			<http:headers><![CDATA[#[{
+				("Host": p('apigw.hostHeader')) if (!isEmpty(p('apigw.hostHeader'))),
+				"Authorization": "Bearer " ++ vars.accessToken,
+				"Accept": "application/json",
+				("Content-Type": "application/json") if (vars.method == "PATCH"),
+				("X-Mock-Status": vars.mockStatus) if (!isEmpty(vars.mockStatus))
+			}]]]></http:headers>
+			<http:query-params><![CDATA[#[vars.queryParams]]]></http:query-params>
+			<http:response-validator>
+				<http:success-status-code-validator values="100..599" />
+			</http:response-validator>
+		</http:request>
+
+		<!-- Propaga status y x-amzn-RequestId del backend -->
+		<ee:transform doc:name="Status + headers respuesta">
+			<ee:variables>
+				<ee:set-variable variableName="httpStatus"><![CDATA[attributes.statusCode]]></ee:set-variable>
+				<ee:set-variable variableName="amznRequestId"><![CDATA[attributes.headers['x-amzn-requestid']]]></ee:set-variable>
+				<ee:set-variable variableName="responseHeaders"><![CDATA[{
+	("x-amzn-RequestId": attributes.headers['x-amzn-requestid']) if (attributes.headers['x-amzn-requestid'] != null),
+	"X-Correlation-ID": correlationId
+}]]></ee:set-variable>
+				<ee:set-variable variableName="logMsg"><![CDATA[%dw 2.0
+output application/json indent=true
+---
+{
+	paso: "5. RESPONSE del API Gateway ACL",
+	operacion: vars.operation,
+	correlationId: correlationId,
+	timestamp: now(),
+	apigwHostConfigurado: p('apigw.host'),
+	statusCode: attributes.statusCode,
+	reasonPhrase: attributes.reasonPhrase,
+	xAmznRequestId: attributes.headers['x-amzn-requestid'],
+	headers: attributes.headers,
+	body: payload
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<logger level="INFO" category="EVIDENCIA" message="#[vars.logMsg]" doc:name="LOG RESPONSE APIGW" />
+
+		<!-- LOG 6: SALIDA (mismo status y body del backend) -->
+		<logger level="INFO" category="EVIDENCIA" message="#['6. SALIDA de la app Mule - operacion: ' ++ vars.operation ++ ' - HTTP ' ++ (vars.httpStatus as String) ++ ' - correlationId: ' ++ correlationId ++ ' - x-amzn-RequestId: ' ++ (vars.amznRequestId default 'n/a')]" doc:name="LOG SALIDA" />
+
+		<error-handler>
+			<!-- Errores de Mule (conectividad, timeout, DNS, token): respuesta con el formato errors[] del documento -->
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue">
+				<ee:transform doc:name="Error formato ACL">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+var isTimeout = error.errorType.identifier == "TIMEOUT"
+---
+{
+	errors: [
+		{
+			code: if (isTimeout) "GATEWAY_TIMEOUT" else "BAD_GATEWAY",
+			status: if (isTimeout) "504" else "502",
+			title: if (isTimeout) "Tiempo de espera agotado." else "Respuesta inválida del sistema de origen.",
+			detail: error.errorType.namespace ++ ":" ++ error.errorType.identifier ++ " - " ++ (error.description default "")
+		}
+	],
+	meta: {
+		"_msgId": correlationId,
+		"_rqDateTime": now() as String {format: "yyyy-MM-dd'T'HH:mm:ss'Z'"},
+		"_version": "1.0.0"
+	}
+}]]></ee:set-payload>
+					</ee:message>
+					<ee:variables>
+						<ee:set-variable variableName="httpStatus"><![CDATA[if (error.errorType.identifier == "TIMEOUT") 504 else 502]]></ee:set-variable>
+						<ee:set-variable variableName="responseHeaders"><![CDATA[{ "X-Correlation-ID": correlationId }]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<logger level="ERROR" category="EVIDENCIA" message="#['X. ERROR - operacion: ' ++ (vars.operation default '') ++ ' - apigwHost: ' ++ p('apigw.host') ++ '\n' ++ write(payload, 'application/json', {indent: true})]" doc:name="LOG ERROR" />
+			</on-error-continue>
+		</error-handler>
+	</flow>
+
+	<!-- ===================== Utilidad: solo probar token Cognito ===================== -->
+	<!-- GET http://<app>.cloudhub.io/api/token -->
+	<flow name="test-token-flow">
+		<http:listener doc:name="GET /api/token" config-ref="HTTP_Listener_config" path="/api/token" allowedMethods="GET">
+			<http:error-response statusCode="502">
+				<http:body><![CDATA[#[payload]]]></http:body>
+			</http:error-response>
+		</http:listener>
+		<logger level="INFO" category="EVIDENCIA" message="#['1. ENTRADA /api/token - correlationId: ' ++ correlationId]" doc:name="LOG ENTRADA" />
+		<flow-ref name="get-token-subflow" doc:name="Obtener token" />
+		<ee:transform doc:name="Respuesta token">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	correlationId: correlationId,
+	ok: vars.accessToken != null,
+	tokenPreview: if (vars.accessToken != null) (vars.accessToken[0 to 19] ++ "...") else null,
+	tokenType: vars.tokenResponse.token_type,
+	expiresIn: vars.tokenResponse.expires_in
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" category="EVIDENCIA" message="#['4. SALIDA /api/token\n' ++ write(payload, 'application/json', {indent: true})]" doc:name="LOG SALIDA" />
+		<error-handler>
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error">
+				<ee:transform doc:name="Error">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	correlationId: correlationId,
+	error: error.errorType.namespace ++ ":" ++ error.errorType.identifier,
+	description: error.description,
+	detail: error.detailedDescription
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<logger level="ERROR" category="EVIDENCIA" message="#['X. ERROR /api/token\n' ++ write(payload, 'application/json', {indent: true})]" doc:name="LOG ERROR" />
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+
+	<!-- ===================== SUBFLOW: token Cognito client_credentials ===================== -->
+	<sub-flow name="get-token-subflow">
+		<!-- LOG 2: REQUEST A COGNITO (secret enmascarado) -->
+		<logger level="INFO" category="EVIDENCIA" doc:name="LOG REQUEST COGNITO" message="#[write({
+	paso: '2. REQUEST a Cognito (OAuth2 client_credentials)',
+	correlationId: correlationId,
+	timestamp: now(),
+	metodo: 'POST',
+	url: 'https://' ++ p('cognito.host') ++ p('cognito.tokenPath'),
+	headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+	body: {
+		grant_type: 'client_credentials',
+		client_id: p('secure::cognito.clientId'),
+		client_secret: '****(oculto)',
+		scope: p('cognito.scope')
+	}
+}, 'application/json', {indent: true})]" />
+
+		<ee:transform doc:name="Body form-urlencoded">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+	grant_type: "client_credentials",
+	client_id: p('secure::cognito.clientId'),
+	client_secret: p('secure::cognito.clientSecret'),
+	scope: p('cognito.scope')
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<http:request method="POST" doc:name="POST /oauth2/token" config-ref="Cognito_Request_config" path="/oauth2/token">
+			<http:headers><![CDATA[#[{ "Content-Type": "application/x-www-form-urlencoded" }]]]></http:headers>
+		</http:request>
+		<set-variable variableName="tokenResponse" value="#[output application/java --- payload]" doc:name="tokenResponse" />
+		<set-variable variableName="accessToken" value="#[payload.access_token]" doc:name="accessToken" />
+
+		<!-- LOG 3: RESPONSE DE COGNITO (token enmascarado) -->
+		<ee:transform doc:name="Arma log RESPONSE COGNITO">
+			<ee:variables>
+				<ee:set-variable variableName="logMsg"><![CDATA[%dw 2.0
+output application/json indent=true
+---
+{
+	paso: "3. RESPONSE de Cognito",
+	correlationId: correlationId,
+	timestamp: now(),
+	statusCode: attributes.statusCode,
+	body: {
+		access_token: (vars.accessToken[0 to 19] default "") ++ "...(oculto)",
+		token_type: vars.tokenResponse.token_type,
+		expires_in: vars.tokenResponse.expires_in
+	}
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<logger level="INFO" category="EVIDENCIA" message="#[vars.logMsg]" doc:name="LOG RESPONSE COGNITO" />
+	</sub-flow>
+
+</mule>

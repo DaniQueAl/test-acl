@@ -1,0 +1,25 @@
+meta {
+  name: 10 Deudas 404 otro documento
+  type: http
+  seq: 10
+}
+
+get {
+  url: {{mule_url}}/api/v1/merchants/111111111/debts
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+}
+
+tests {
+  test("HTTP 404", function () {
+    expect(res.status).to.equal(404);
+  });
+}
+
+docs {
+  404 real: documento distinto a 765432103, sin X-Mock-Status.
+}

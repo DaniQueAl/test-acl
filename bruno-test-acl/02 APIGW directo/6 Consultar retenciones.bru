@@ -1,0 +1,30 @@
+meta {
+  name: 6 Consultar retenciones
+  type: http
+  seq: 6
+}
+
+get {
+  url: https://{{apigw_host}}/api/v1/merchants/{{document_number}}/withholdings
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{access_token}}
+}
+
+headers {
+  Host: {{apigw_host_header}}
+  Accept: application/json
+}
+
+tests {
+  test("HTTP 200", function () {
+    expect(res.status).to.equal(200);
+  });
+}
+
+docs {
+  GET /{documentNumber}/withholdings. Opcional: page, size, sort.
+}

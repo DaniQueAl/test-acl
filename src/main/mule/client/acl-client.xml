@@ -1,0 +1,218 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:os="http://www.mulesoft.org/schema/mule/os"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="
+		http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+		http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+		http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+
+	<!--
+		CLIENTE ACL: capa unica de acceso al API Gateway ACL.
+		Entrada (vars):
+		  vars.aclMethod      -> metodo HTTP (GET)
+		  vars.aclPath        -> path relativo al basePath (ej: "/765432103/debts")
+		  vars.aclQueryParams -> query params ya mapeados al contrato ACL (o {})
+		  vars.aclBody        -> body (o null)
+		Salida:
+		  payload             -> respuesta cruda del backend
+		  vars.aclStatus      -> status HTTP del backend
+		  vars.amznRequestId  -> x-amzn-RequestId del backend
+		Politica de reintentos (requisito):
+		  - 401 UNAUTHORIZED: invalida token en Object Store, renueva y reintenta 1 vez (interno).
+		  - HTTP:CONNECTIVITY / 429 / 502 / 503: 1 reintento con espera de 1000 ms.
+		  - HTTP:TIMEOUT: 2 reintentos con espera incremental (1000 ms y 2000 ms).
+		  - 4xx de contrato (400/403/404/422): NUNCA se reintenta; se traduce al modelo {meta, errors[]}.
+	-->
+
+	<!-- ============ Punto de entrada: llamada con reintentos ============ -->
+	<sub-flow name="acl-call-subflow">
+		<flow-ref name="get-cognito-token-subflow" doc:name="Token Cognito (cache OS)" />
+		<try doc:name="Intento 1">
+			<flow-ref name="acl-request-subflow" doc:name="Request ACL" />
+		</try>
+		<error-handler>
+			<!-- 401: token invalido/expirado -> invalidar en OS, renovar y reintentar 1 vez -->
+			<on-error-continue type="HTTP:UNAUTHORIZED" enableNotifications="true" logException="true"
+				doc:name="401: invalidar token y reintentar">
+				<logger level="WARN" category="${log.category}" doc:name="LOG 401"
+					message="#['401 del ACL - invalidando token y reintentando 1 vez - correlationId: ' ++ correlationId]" />
+				<flow-ref name="invalidate-cognito-token-subflow" doc:name="Invalidar token" />
+				<flow-ref name="get-cognito-token-subflow" doc:name="Renovar token" />
+				<try doc:name="Reintento unico tras 401">
+					<flow-ref name="acl-request-subflow" doc:name="Request ACL (retry 401)" />
+				</try>
+				<error-handler>
+					<on-error-propagate enableNotifications="true" logException="true" doc:name="401 persistente"
+						type="HTTP:UNAUTHORIZED">
+						<raise-error type="ACL:BACKEND_AUTH" description="ACL devolvio 401 incluso tras renovar el token" />
+					</on-error-propagate>
+				</error-handler>
+			</on-error-continue>
+			<!-- Fallos transitorios: CONNECTIVITY / 429 / 502 / 503 -> 1 reintento con 1000 ms -->
+			<on-error-continue type="HTTP:CONNECTIVITY" enableNotifications="true" logException="true"
+				doc:name="Conectividad: 1 reintento (1000 ms)">
+				<logger level="WARN" category="${log.category}" doc:name="LOG conectividad"
+					message="#['HTTP:CONNECTIVITY - reintentando 1 vez con espera de ' ++ p('retry.transient.millis') ++ ' ms - correlationId: ' ++ correlationId]" />
+				<set-variable variableName="retryDelayMillis" value="#[p('retry.transient.millis') as Number]" doc:name="Espera 1000 ms" />
+				<flow-ref name="delay-subflow" doc:name="Esperar y reintentar" />
+				<flow-ref name="acl-request-subflow" doc:name="Request ACL (retry)" />
+			</on-error-continue>
+			<on-error-continue type="HTTP:TOO_MANY_REQUESTS, HTTP:BAD_GATEWAY, HTTP:SERVICE_UNAVAILABLE"
+				enableNotifications="true" logException="true" doc:name="429/502/503: 1 reintento (1000 ms)">
+				<logger level="WARN" category="${log.category}" doc:name="LOG transitorio"
+					message="#['Fallo transitorio del ACL (' ++ (error.errorType.identifier default 'UNKNOWN') ++ ') - reintentando 1 vez con espera de ' ++ p('retry.transient.millis') ++ ' ms - correlationId: ' ++ correlationId]" />
+				<set-variable variableName="retryDelayMillis" value="#[p('retry.transient.millis') as Number]" doc:name="Espera 1000 ms" />
+				<flow-ref name="delay-subflow" doc:name="Esperar 1000 ms" />
+				<flow-ref name="acl-request-subflow" doc:name="Request ACL (retry)" />
+			</on-error-continue>
+			<!-- Timeout: 2 reintentos con espera incremental 1000 ms y 2000 ms -->
+			<on-error-continue type="HTTP:TIMEOUT" enableNotifications="true" logException="true"
+				doc:name="Timeout: 2 reintentos incrementales">
+				<flow-ref name="acl-timeout-retry-subflow" doc:name="Reintentos por timeout" />
+			</on-error-continue>
+		</error-handler>
+	</sub-flow>
+
+	<!-- ============ Reintentos de TIMEOUT: 2 reintentos, 1000 ms y 2000 ms ============ -->
+	<sub-flow name="acl-timeout-retry-subflow">
+		<!-- Reintento 1: espera 1000 ms -->
+		<logger level="WARN" category="${log.category}" doc:name="LOG timeout retry 1"
+			message="#['HTTP:TIMEOUT - reintento 1/2 con espera de ' ++ p('retry.timeout.firstMillis') ++ ' ms - correlationId: ' ++ correlationId]" />
+		<set-variable variableName="retryDelayMillis" value="#[p('retry.timeout.firstMillis') as Number]" doc:name="Espera 1000 ms" />
+		<flow-ref name="delay-subflow" doc:name="Esperar 1000 ms" />
+		<try doc:name="Request ACL (timeout retry 1)">
+			<flow-ref name="acl-request-subflow" doc:name="Request ACL" />
+		</try>
+		<error-handler>
+			<on-error-continue type="HTTP:TIMEOUT" enableNotifications="true" logException="true" doc:name="Aun timeout">
+				<!-- Reintento 2: espera 2000 ms -->
+				<logger level="WARN" category="${log.category}" doc:name="LOG timeout retry 2"
+					message="#['HTTP:TIMEOUT - reintento 2/2 con espera de ' ++ p('retry.timeout.secondMillis') ++ ' ms - correlationId: ' ++ correlationId]" />
+				<set-variable variableName="retryDelayMillis" value="#[p('retry.timeout.secondMillis') as Number]" doc:name="Espera 2000 ms" />
+				<flow-ref name="delay-subflow" doc:name="Esperar 2000 ms" />
+				<try doc:name="Request ACL (timeout retry 2)">
+					<flow-ref name="acl-request-subflow" doc:name="Request ACL" />
+				</try>
+				<error-handler>
+					<on-error-propagate type="HTTP:TIMEOUT" enableNotifications="true" logException="true"
+						doc:name="Timeout final">
+						<raise-error type="ACL:BACKEND_TIMEOUT" description="ACL no respondio tras 2 reintentos (HTTP:TIMEOUT)" />
+					</on-error-propagate>
+				</error-handler>
+			</on-error-continue>
+		</error-handler>
+	</sub-flow>
+
+	<!-- ============ Request HTTP al ACL (sin logica de reintento) ============ -->
+	<sub-flow name="acl-request-subflow">
+		<ee:transform doc:name="Log request ACL">
+			<ee:message>
+				<ee:set-variable variableName="logMsg" resource="dwl/log-acl-request.dwl" />
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" category="${log.category}" doc:name="LOG REQUEST ACL" message="#[vars.logMsg]" />
+
+		<http:request method="#[vars.aclMethod]" doc:name="Llamar APIGW ACL" config-ref="ApiGw_Request_config"
+			path="#[vars.aclPath]">
+			<http:body><![CDATA[#[vars.aclBody]]]></http:body>
+			<http:headers><![CDATA[#[{
+	("Host": p('apigw.hostHeader')) if (!isEmpty(p('apigw.hostHeader'))),
+	"Authorization": "Bearer " ++ vars.accessToken,
+	"Accept": "application/json",
+	("X-Mock-Status": vars.mockStatus) if (p('mule.env') == 'dev' and !isEmpty(vars.mockStatus default ''))
+}]]]></http:headers>
+			<http:query-params><![CDATA[#[vars.aclQueryParams]]]></http:query-params>
+			<http:response-validator>
+				<http:success-status-code-validator values="100..599" />
+			</http:response-validator>
+		</http:request>
+
+		<ee:transform doc:name="Captura status + amznRequestId">
+			<ee:variables>
+				<ee:set-variable variableName="aclStatus"><![CDATA[attributes.statusCode]]></ee:set-variable>
+				<ee:set-variable variableName="amznRequestId"><![CDATA[attributes.headers['x-amzn-requestid'] default null]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+
+		<ee:transform doc:name="Log response ACL">
+			<ee:message>
+				<ee:set-variable variableName="logMsg" resource="dwl/log-acl-response.dwl" />
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" category="${log.category}" doc:name="LOG RESPONSE ACL" message="#[vars.logMsg]" />
+	</sub-flow>
+
+	<!-- ============ Token Cognito con cache en Object Store ============ -->
+	<sub-flow name="get-cognito-token-subflow">
+		<os:retrieve key="cognito-access-token" objectStore="cognito-token-object-store" target="accessToken"
+			doc:name="Token cacheado">
+			<os:default-value><![CDATA[#['']]></os:default-value>
+		</os:retrieve>
+		<choice doc:name="Token en cache?">
+			<when expression="#[isEmpty(vars.accessToken)]">
+				<flow-ref name="request-cognito-token-subflow" doc:name="Pedir token a Cognito" />
+			</when>
+			<otherwise>
+				<logger level="DEBUG" category="${log.category}" doc:name="LOG token cacheado"
+					message="#['Token Cognito servido desde Object Store - correlationId: ' ++ correlationId]" />
+			</otherwise>
+		</choice>
+	</sub-flow>
+
+	<!-- Pide un token nuevo a Cognito y lo guarda en el Object Store -->
+	<sub-flow name="request-cognito-token-subflow">
+		<ee:transform doc:name="Body form-urlencoded">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+	grant_type: "client_credentials",
+	client_id: p('secure::cognito.clientId'),
+	client_secret: p('secure::cognito.clientSecret'),
+	scope: p('cognito.scope')
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<http:request method="POST" doc:name="POST /oauth2/token" config-ref="Cognito_Request_config"
+			path="${cognito.tokenPath}" target="tokenResponse">
+			<http:headers><![CDATA[#[{ "Content-Type": "application/x-www-form-urlencoded" }]]]></http:headers>
+		</http:request>
+		<set-variable variableName="accessToken" value="#[vars.tokenResponse.access_token]" doc:name="accessToken" />
+		<os:store key="cognito-access-token" objectStore="cognito-token-object-store" doc:name="Guardar token">
+			<os:value><![CDATA[#[vars.accessToken]]]></os:value>
+		</os:store>
+		<remove-variable variableName="tokenResponse" doc:name="Limpiar respuesta" />
+		<logger level="DEBUG" category="${log.category}" doc:name="LOG token renovado"
+			message="#['Token Cognito renovado y cacheado (TTL ' ++ p('cognito.tokenTtlMinutes') ++ ' min) - correlationId: ' ++ correlationId]" />
+	</sub-flow>
+
+	<!-- Invalida el token cacheado (lo elimina del Object Store) -->
+	<sub-flow name="invalidate-cognito-token-subflow">
+		<os:remove key="cognito-access-token" objectStore="cognito-token-object-store" doc:name="Eliminar token" />
+		<remove-variable variableName="accessToken" doc:name="Quitar accessToken" />
+		<logger level="WARN" category="${log.category}" doc:name="LOG token invalidado"
+			message="#['Token Cognito invalidado en Object Store - correlationId: ' ++ correlationId]" />
+	</sub-flow>
+
+	<!-- ============ Espera activa (sleep) para reintentos ============ -->
+	<!-- Mule no tiene sleep nativo: un until-successful de 1 reintento con la espera
+	     configurada actua como delay. El raise interno siempre falla; al agotarse el
+	     until-successful se captura el error y el flujo continua. -->
+	<sub-flow name="delay-subflow">
+		<until-successful maxRetries="1" doc:name="Delay (1 reintento fallido = espera configurada)"
+			millis="#[vars.retryDelayMillis default 1000]">
+			<raise-error type="ACL:RETRY_WAIT" description="Delay de reintento" />
+		</until-successful>
+		<error-handler>
+			<on-error-continue type="UNTIL_SUCCESSFUL:RETRIES_EXHAUSTED" enableNotifications="false"
+				logException="false" doc:name="Espera cumplida: continuar" />
+		</error-handler>
+	</sub-flow>
+
+</mule>

@@ -1,0 +1,13 @@
+# ============================================================
+# Propiedades NO sensibles para el entorno: DEV
+# ============================================================
+
+apigw:
+  host: "10.31.2.62"
+  hostHeader: "myc-apigw.dev.aws.transbank.local"
+
+# TLS del API Gateway (certificado interno en DEV)
+tls:
+  truststore:
+    path: "tls/dev-truststore.jks"
+    insecure: "true"
